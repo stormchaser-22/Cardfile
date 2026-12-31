@@ -1,0 +1,278 @@
+const { createApp, ref, computed, onMounted, onBeforeUnmount, nextTick, watch } = Vue;
+
+// Storage: everything stays on this device.
+const KEY = 'cardfile.v1';
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const ukDate = iso => iso.split('-').reverse().join('/');
+const toList = v => Array.isArray(v) ? v.map(String) : String(v || '').split(',').map(s => s.trim()).filter(Boolean);
+function normalise(c) {
+  return { id: String(c.id || newId()), title: String(c.title || 'Untitled card'), contentType: c.contentType === 'List' ? 'List' : 'Text',
+    body: String(c.body || ''), group: toList(c.group), tags: toList(c.tags), icon: String(c.icon || ''), locked: c.locked === true,
+    checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '' })) };
+}
+function readAll() { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw).map(normalise) : []; }
+function writeAll(list) {
+  try { localStorage.setItem(KEY, JSON.stringify(list)); }
+  catch (e) { throw new Error('Could not save: phone storage is full or blocked.'); }
+}
+const repo = { cards: {
+  list: async () => readAll().sort((a, b) => a.title.localeCompare(b.title)),
+  create: async values => { const card = normalise(values); writeAll([...readAll(), card]); return card; },
+  update: async (id, changes) => { const all = readAll(); const i = all.findIndex(c => c.id === id); if (i < 0) throw new Error('Card not found'); all[i] = normalise({ ...all[i], ...changes }); writeAll(all); return all[i]; },
+  trash: async id => writeAll(readAll().filter(c => c.id !== id)),
+} };
+
+function htmlToText(value) {
+  const marked = String(value).replace(/<br\s*\/?>|<\/(p|div|li|h[1-6])>/gi, '\n');
+  return new DOMParser().parseFromString(marked, 'text/html').body.textContent.trim();
+}
+function parseCsv(text) {
+  const rows = [[]]; let cell = '', quoted = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) { if (ch !== '"') cell += ch; else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+    else if (ch === '"') quoted = true;
+    else if (ch === ',') { rows.at(-1).push(cell); cell = ''; }
+    else if (ch === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
+    else if (ch !== '\r') cell += ch;
+  }
+  rows.at(-1).push(cell);
+  const [head, ...data] = rows.filter(r => r.some(Boolean));
+  const names = (head || []).map(h => h.trim().toLowerCase());
+  if (!names.includes('title')) throw new Error('That CSV has no Title column');
+  return data.map(r => {
+    const o = Object.fromEntries(names.map((n, i) => [n, r[i] || '']));
+    return normalise({ title: o.title, body: htmlToText(o.body || ''), group: o.group, tags: o.tags, icon: o.icon, locked: /^(true|yes|1)$/i.test(o.locked || ''),
+      contentType: o['content type'], checklist: String(o.checklist || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(text => ({ text })) });
+  });
+}
+
+const app = createApp({
+  setup() {
+    const cards = ref([]);
+    const currentTime = ref('');
+    const currentDate = ref('');
+    let clockTimer = null;
+    function updateClock() {
+      const now = new Date();
+      today.value = isoDate(now);
+      currentTime.value = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+      currentDate.value = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now);
+    }
+    const loading = ref(true);
+    const search = ref('');
+    const activeGroup = ref('');
+    const selectedId = ref(null);
+    const editorOpen = ref(false);
+    const editingId = ref(null);
+    const saving = ref(false);
+    const checklistSaving = ref(false);
+    const errorMessage = ref('');
+    const deleteTarget = ref(null);
+    const notice = ref('');
+    const titleInput = ref(null);
+    const checklistEl = ref(null);
+    let checklistSortable = null;
+    let checklistDragging = false;
+    const draft = ref({ title: '', body: '', groupText: '', tagsText: '', icon: '', locked: false });
+    let noticeTimer;
+
+    const view = ref('cards');
+    const menuOpen = ref(false);
+    const today = ref(isoDate(new Date()));
+    const month = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+    const pickedDay = ref('');
+    const dated = computed(() => cards.value.filter(c => c.contentType === 'List').flatMap(card => card.checklist.filter(i => i.due).map(item => ({ card, item }))).sort((a, b) => a.item.checked - b.item.checked || a.item.due.localeCompare(b.item.due)));
+    const overdueCount = computed(() => dated.value.filter(t => !t.item.checked && t.item.due < today.value).length);
+    const agenda = computed(() => dated.value.filter(t => !pickedDay.value || t.item.due === pickedDay.value));
+    const monthLabel = computed(() => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(month.value));
+    const monthDays = computed(() => {
+      const y = month.value.getFullYear(), m = month.value.getMonth();
+      const lead = (month.value.getDay() + 6) % 7;
+      const total = Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7) * 7;
+      return Array.from({ length: total }, (_, i) => { const d = new Date(y, m, 1 - lead + i); const iso = isoDate(d); return { iso, number: d.getDate(), inMonth: d.getMonth() === m, open: dated.value.some(t => t.item.due === iso && !t.item.checked) }; });
+    });
+    function shiftMonth(step) { month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1); pickedDay.value = ''; }
+    async function changeItem(cardId, itemId, change, message) {
+      const card = cards.value.find(c => c.id === cardId);
+      if (!card || card.locked) return;
+      try { await repo.cards.update(cardId, { checklist: card.checklist.map(i => i.id === itemId ? { ...i, ...change } : i) }); if (message) notify(message); }
+      catch (error) { notify(error.message); }
+      await refresh(); await syncChecklistSortable();
+    }
+    const setChecked = (cardId, itemId, checked) => changeItem(cardId, itemId, { checked });
+    const setDue = (cardId, itemId, due) => changeItem(cardId, itemId, { due }, due ? 'Added to calendar' : 'Removed from calendar');
+    function openPicker(event) { try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
+    function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; view.value = 'cards'; }
+    function exportBackup() {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(readAll(), null, 1)], { type: 'application/json' }));
+      link.download = `cardfile-backup-${today.value}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+    async function importFile(event) {
+      const file = event.target.files[0]; event.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        let incoming;
+        if (/\.csv$/i.test(file.name)) incoming = parseCsv(text);
+        else { const data = JSON.parse(text); if (!Array.isArray(data)) throw new Error('That is not a Cardfile backup'); incoming = data.map(normalise); }
+        const all = new Map(readAll().map(c => [c.id, c]));
+        incoming.forEach(c => all.set(c.id, c));
+        writeAll([...all.values()]);
+        await refresh(); menuOpen.value = false; notify(`${incoming.length} cards imported`);
+      } catch (error) { menuOpen.value = false; notify(error.message || 'Could not import that file'); }
+    }
+    const groups = computed(() => [...new Set(cards.value.flatMap(card => Array.isArray(card.group) ? card.group : []))].sort((a, b) => a.localeCompare(b)));
+    const filteredCards = computed(() => {
+      const query = search.value.trim().toLocaleLowerCase();
+      const queryWords = query.match(/[\p{L}\p{N}]+/gu) || [];
+      const rank = card => {
+        const title = (card.title || '').toLocaleLowerCase();
+        const content = [plainText(card.body), ...(card.checklist || []).map(item => item.text || '')].join(' ').toLocaleLowerCase();
+        const titleWords = title.match(/[\p{L}\p{N}]+/gu) || [];
+        const contentWords = content.match(/[\p{L}\p{N}]+/gu) || [];
+        const prefixMatches = words => queryWords.length > 0 && queryWords.every(queryWord => words.some(word => word.startsWith(queryWord)));
+        if (prefixMatches(titleWords)) return 0;
+        if (prefixMatches(contentWords)) return 1;
+        const otherText = [...(card.group || []), ...(card.tags || [])].join(' ').toLocaleLowerCase();
+        const allText = [title, content, otherText].join(' ');
+        return prefixMatches(allText.match(/[\p{L}\p{N}]+/gu) || []) ? 2 : -1;
+      };
+      return cards.value
+        .filter(card => !activeGroup.value || (Array.isArray(card.group) && card.group.includes(activeGroup.value)))
+        .map((card, index) => ({ card, index, rank: query ? rank(card) : 0 }))
+        .filter(item => !query || item.rank >= 0)
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map(item => item.card);
+    });
+    const selectedCard = computed(() => cards.value.find(card => card.id === selectedId.value) || null);
+
+    async function refresh() {
+      if (checklistDragging) return;
+      const keepId = selectedId.value;
+      try {
+        cards.value = await repo.cards.list({ sort: [{ field: 'title', desc: false }] });
+        if (keepId && cards.value.some(card => card.id === keepId)) selectedId.value = keepId;
+        else if (selectedId.value && !cards.value.some(card => card.id === selectedId.value)) selectedId.value = null;
+      } catch (error) {
+        errorMessage.value = error.message || 'Could not load cards.';
+      } finally { loading.value = false; }
+    }
+    function onSearchInput(event) {
+      search.value = event.target.value;
+      if (search.value.trim()) {
+        const firstMatch = filteredCards.value[0];
+        selectedId.value = firstMatch ? firstMatch.id : null;
+      }
+    }
+    function selectCard(card) { selectedId.value = card.id; }
+    function splitValues(value) { return value.split(',').map(item => item.trim()).filter(Boolean).filter((item, index, all) => all.findIndex(v => v.toLocaleLowerCase() === item.toLocaleLowerCase()) === index); }
+    function openEditor(card) {
+      editingId.value = card ? card.id : null;
+      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false };
+      errorMessage.value = '';
+      editorOpen.value = true;
+      nextTick(() => titleInput.value && titleInput.value.focus());
+    }
+    function newCard() { openEditor(null); }
+    function editCard() { if (selectedCard.value && !selectedCard.value.locked) openEditor(selectedCard.value); }
+    function closeEditor() { if (!saving.value) editorOpen.value = false; }
+    async function saveCard() {
+      const title = draft.value.title.trim();
+      if (!title || saving.value) return;
+      saving.value = true; errorMessage.value = '';
+      const listItems = draft.value.checklistText.split('\n').map(text => text.trim()).filter(Boolean);
+      const oldItems = [...(cards.value.find(c => c.id === editingId.value)?.checklist || [])];
+      const checklist = listItems.map(text => { const at = oldItems.findIndex(item => item.text === text); return at < 0 ? { text } : oldItems.splice(at, 1)[0]; });
+      const values = { title, contentType: draft.value.contentType, body: draft.value.contentType === 'Text' ? draft.value.body.trim() : '', checklist: draft.value.contentType === 'List' ? checklist : [], group: splitValues(draft.value.groupText), tags: splitValues(draft.value.tagsText), icon: draft.value.icon.trim(), locked: !!draft.value.locked };
+      try {
+        let saved;
+        if (editingId.value) saved = await repo.cards.update(editingId.value, values);
+        else saved = await repo.cards.create(values);
+        await refresh();
+        selectedId.value = saved.id;
+        editorOpen.value = false;
+        notify(editingId.value ? 'Card updated' : 'Card created');
+        await syncChecklistSortable();
+      } catch (error) { errorMessage.value = error.message || 'Could not save this card.'; }
+      finally { saving.value = false; }
+    }
+    async function deleteCard() {
+      if (!deleteTarget.value) return;
+      const id = deleteTarget.value.id;
+      try { await repo.cards.trash(id); deleteTarget.value = null; if (selectedId.value === id) selectedId.value = null; await refresh(); notify('Card deleted'); }
+      catch (error) { deleteTarget.value = null; notify(error.message || 'Could not delete card'); }
+    }
+    async function syncChecklistSortable() {
+      await nextTick();
+      checklistSortable?.destroy();
+      checklistSortable = null;
+      const card = selectedCard.value;
+      if (!checklistEl.value || !card || card.contentType !== 'List' || card.locked || typeof Sortable === 'undefined') return;
+      checklistSortable = Sortable.create(checklistEl.value, {
+        handle: '.drag-handle',
+        animation: 150,
+        delay: 220,
+        delayOnTouchOnly: true,
+        touchStartThreshold: 5,
+        onStart: () => { checklistDragging = true; },
+        onEnd: async ({ item, from, oldIndex, newIndex }) => {
+          item.remove();
+          from.insertBefore(item, from.children[oldIndex] || null);
+          checklistDragging = false;
+          if (oldIndex === newIndex) return;
+          const selected = selectedCard.value;
+          if (!selected || selected.locked) return;
+          const original = [...(selected.checklist || [])];
+          const reordered = [...original];
+          const [moved] = reordered.splice(oldIndex, 1);
+          reordered.splice(newIndex, 0, moved);
+          selected.checklist = reordered;
+          checklistSaving.value = true;
+          try {
+            await repo.cards.update(selected.id, { checklist: reordered });
+            notify('List order saved');
+          } catch (error) {
+            selected.checklist = original;
+            notify(error.message || 'Could not save list order');
+          } finally {
+            checklistSaving.value = false;
+            await refresh();
+            await syncChecklistSortable();
+          }
+        },
+      });
+    }
+    async function toggleChecklist(index, checked) {
+      const card = selectedCard.value;
+      if (!card || card.locked || checklistSaving.value) return;
+      const updated = (card.checklist || []).map((item, i) => i === index ? { ...item, checked } : item);
+      checklistSaving.value = true;
+      try { await repo.cards.update(card.id, { checklist: updated }); await refresh(); }
+      catch (error) { notify(error.message || 'Could not update list item'); await refresh(); }
+      finally { checklistSaving.value = false; }
+    }
+    async function unlockCard() {
+      if (!selectedCard.value) return;
+      try { await repo.cards.update(selectedCard.value.id, { locked: false }); await refresh(); notify('Card unlocked'); }
+      catch (error) { notify(error.message || 'Could not unlock this card'); }
+    }
+    function askDelete() { if (selectedCard.value && !selectedCard.value.locked) deleteTarget.value = selectedCard.value; }
+    function notify(message) { notice.value = message; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => notice.value = '', 2500); }
+    function plainText(value) { return (value || '').replace(/\n/g, ' ').replace(/<br\s*\/?>/gi, ' ').replace(/<\/(p|div|li|h[1-6])>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/\s+/g, ' ').trim(); }
+    function excerpt(value) { const text = plainText(value); return text.length > 86 ? text.slice(0, 83) + '…' : text; }
+    watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
+    onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
+    onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, openTask, exportBackup, importFile, ukDate };
+  },
+});
+
+app.mount('#app');
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
