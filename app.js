@@ -94,6 +94,12 @@ const app = createApp({
       const total = Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7) * 7;
       return Array.from({ length: total }, (_, i) => { const d = new Date(y, m, 1 - lead + i); const iso = isoDate(d); return { iso, number: d.getDate(), inMonth: d.getMonth() === m, open: dated.value.some(t => t.item.due === iso && !t.item.checked) }; });
     });
+    // The calendar gets its own history entry, so the device back button returns to the cards.
+    function showCalendar() { history.pushState({ calendar: true }, ''); view.value = 'calendar'; }
+    function showCards() { if (history.state?.calendar) history.back(); view.value = 'cards'; }
+    const onBack = event => { view.value = event.state?.calendar ? 'calendar' : 'cards'; };
+    history.replaceState(null, '');
+    window.addEventListener('popstate', onBack);
     function shiftMonth(step) { month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1); pickedDay.value = ''; }
     async function changeItem(cardId, itemId, change, message) {
       const card = cards.value.find(c => c.id === cardId);
@@ -105,7 +111,7 @@ const app = createApp({
     const setChecked = (cardId, itemId, checked) => changeItem(cardId, itemId, { checked });
     const setDue = (cardId, itemId, due) => changeItem(cardId, itemId, { due }, due ? 'Added to calendar' : 'Removed from calendar');
     function openPicker(event) { try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
-    function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; view.value = 'cards'; }
+    function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; showCards(); }
     function exportBackup() {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([JSON.stringify(readAll(), null, 1)], { type: 'application/json' }));
@@ -269,7 +275,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, openTask, exportBackup, importFile, ukDate };
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
   },
 });
 

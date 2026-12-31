@@ -15,7 +15,7 @@
     <header class="topbar">
       <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile</h1></div></div>
       <div class="live-clock" aria-label="Current date and time"><span class="clock-time">{{ currentTime }}</span><span class="clock-date">{{ currentDate }}</span></div>
-      <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view = view === 'calendar' ? 'cards' : 'calendar'"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
+      <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view === 'calendar' ? showCards() : showCalendar()"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
       <button class="icon-button bar-button" aria-label="Backup and import" @click="menuOpen = true"><i class="pi pi-ellipsis-v"></i></button>
       <button class="primary-button add-button" aria-label="New card" @click="newCard"><i class="pi pi-plus"></i><span>New card</span></button>
     </header>
@@ -77,6 +77,7 @@
     </main>
 
     <main v-if="view === 'calendar'" class="calendar">
+      <button class="secondary-button back-button" @click="showCards"><i class="pi pi-arrow-left"></i> Back to cards</button>
       <div class="month-bar"><button class="icon-button" aria-label="Previous month" @click="shiftMonth(-1)"><i class="pi pi-angle-left"></i></button><h2>{{ monthLabel }}</h2><button class="icon-button" aria-label="Next month" @click="shiftMonth(1)"><i class="pi pi-angle-right"></i></button></div>
       <div class="month-grid">
         <span v-for="d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']" :key="d" class="weekday">{{ d }}</span>
@@ -108,7 +109,7 @@
       </section>
     </div>
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null"><section class="confirm-dialog" role="alertdialog" aria-modal="true"><div class="confirm-icon"><i class="pi pi-trash"></i></div><h2>Delete this card?</h2><p>“{{ deleteTarget.title }}” will be permanently deleted.</p><div class="dialog-footer"><button class="secondary-button" @click="deleteTarget = null">Cancel</button><button class="danger-button" @click="deleteCard">Delete</button></div></section></div>
-    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p>
+    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>Rev 2</strong> · 31/12/2026</p>
       <button class="primary-button" @click="exportBackup"><i class="pi pi-download"></i> Save backup file</button>
       <label class="secondary-button"><i class="pi pi-upload"></i> Import backup or CSV<input type="file" accept=".json,.csv,application/json,text/csv" hidden @change="importFile"></label>
       <button class="secondary-button" @click="menuOpen = false">Close</button></section></div>
