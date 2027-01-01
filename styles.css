@@ -29,13 +29,21 @@ button { color: inherit; }
 .body-content { white-space:pre-wrap; }
 @media (max-width:680px) { .search-wrap { padding:0 8px !important; gap:6px !important; }.search-wrap .pi { display:none; }.detail-card { padding:10px !important; }.checklist-content { padding:4px !important; }.checklist-item { gap:5px !important; padding:5px 2px !important; }.drag-handle { flex-basis:22px !important; width:22px !important; }.date-pick { flex-basis:28px; }.due { white-space:nowrap; font-size:.68rem; }.checklist-item .due .pi { display:none; }.brand > div:last-child { display:none; }.topbar { gap:4px; }.add-button span { display:none; } }
 
-.checklist-list .checklist-item { display:grid !important; grid-template-columns:minmax(0,1fr) 40px; grid-auto-flow:row dense; align-content:center; align-items:center; column-gap:6px !important; row-gap:0; border-bottom:1px solid var(--p-content-border-color); }
+.checklist-list { gap:0 !important; }
+.checklist-list .checklist-item { min-height:40px !important; padding:2px !important; gap:4px !important; border-bottom:1px solid var(--p-content-border-color); }
 .checklist-list .checklist-item:last-child { border-bottom:0; }
-.checklist-list .checklist-item > * { grid-column:2; justify-self:center; }
-.checklist-list .checklist-item > input { order:1; margin:6px 0; }.checklist-list .date-pick { order:2; width:40px; }.checklist-list .drag-handle { order:3; width:40px !important; }
-.checklist-list .checklist-item > .checklist-text { grid-column:1; grid-row:1 / span 3; justify-self:stretch; align-self:center; }
+.checklist-list .checklist-item { flex-wrap:wrap; }
+.checklist-list .checklist-text { order:0; flex:1 1 auto; }
+.item-tools { order:1; display:flex; align-items:center; gap:4px; margin-left:auto; }
+.checklist-list .checklist-text { order:0; }.checklist-list .checklist-item > input { order:1; }.checklist-list .date-pick { order:2; flex:0 0 32px; height:36px; }.checklist-list .drag-handle { order:3; flex-basis:30px !important; width:30px !important; min-height:36px; }
 
 .card-list { gap:0 !important; }
 .card-row { min-height:36px !important; padding:4px 6px !important; gap:6px !important; border-radius:8px !important; }
 .row-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.86rem; }
 .card-icon { flex:0 0 20px !important; width:20px !important; height:20px !important; background:none !important; }
+
+.due { font-size:.92rem !important; font-weight:600; color:var(--p-text-color); line-height:1.35; }
+.due.late { color:#c22f38; font-weight:800; }
+.added { font-size:.82rem !important; color:var(--p-text-color) !important; line-height:1.35; }
+.clock-date { font-size:.82rem !important; color:var(--p-text-color) !important; }
+@media (prefers-color-scheme: dark) { .due.late { color:#ff7b82; } }
