@@ -185,7 +185,7 @@ const app = createApp({
     function splitValues(value) { return value.split(',').map(item => item.trim()).filter(Boolean).filter((item, index, all) => all.findIndex(v => v.toLocaleLowerCase() === item.toLocaleLowerCase()) === index); }
     function openEditor(card) {
       editingId.value = card ? card.id : null;
-      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false };
+      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false };
       errorMessage.value = '';
       editorOpen.value = true;
       nextTick(() => titleInput.value && titleInput.value.focus());

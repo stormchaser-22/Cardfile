@@ -37,8 +37,7 @@
         <div v-else class="card-list">
           <button v-for="card in filteredCards" :key="card.id" class="card-row" :class="{ selected: selectedId === card.id }" @click="selectCard(card)">
             <span v-if="card.icon" class="card-icon">{{ card.icon }}</span>
-            <span class="row-copy"><span class="row-title">{{ card.title || 'Untitled card' }} <i v-if="card.locked" class="pi pi-lock lock-mini"></i></span><span v-if="excerpt(card.body)" class="row-preview">{{ excerpt(card.body) }}</span><span v-if="card.group && card.group.length" class="row-group">{{ card.group[0] }}<span v-if="card.group.length > 1"> · +{{ card.group.length - 1 }}</span></span></span>
-            <i class="pi pi-angle-right row-arrow"></i>
+            <span class="row-copy"><span class="row-title">{{ card.title || 'Untitled card' }} <i v-if="card.locked" class="pi pi-lock lock-mini"></i></span></span>
           </button>
         </div>
       </section>
@@ -63,7 +62,7 @@
             <div ref="checklistEl" class="checklist-list">
               <div v-for="(item, index) in (selectedCard.checklist || [])" :key="item.id" class="checklist-item" :class="{ checked: item.checked }">
                 <span v-if="!selectedCard.locked" class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder"><i class="pi pi-bars"></i></span>
-                <input type="checkbox" :checked="item.checked" :disabled="selectedCard.locked || checklistSaving" @change="toggleChecklist(index, $event.target.checked)">
+                <input type="checkbox" @pointerdown.stop @mousedown.stop @touchstart.stop :checked="item.checked" :disabled="selectedCard.locked || checklistSaving" @change="toggleChecklist(index, $event.target.checked)">
                 <span class="checklist-text">{{ item.text }}<small v-if="item.due" class="due" :class="{ late: !item.checked && item.due < today }"><i class="pi pi-calendar"></i> {{ ukDate(item.due) }}</small><small v-if="item.due && item.added" class="added">added {{ item.added }}</small></span>
                 <span v-if="!selectedCard.locked" class="date-pick" :class="{ set: item.due }"><i class="pi pi-calendar-plus"></i><input type="date" :value="item.due" :aria-label="'Due date for ' + item.text" @change="setDue(selectedCard.id, item.id, $event.target.value)" @click="openPicker"></span>
               </div>
@@ -109,7 +108,7 @@
       </section>
     </div>
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null"><section class="confirm-dialog" role="alertdialog" aria-modal="true"><div class="confirm-icon"><i class="pi pi-trash"></i></div><h2>Delete this card?</h2><p>“{{ deleteTarget.title }}” will be permanently deleted.</p><div class="dialog-footer"><button class="secondary-button" @click="deleteTarget = null">Cancel</button><button class="danger-button" @click="deleteCard">Delete</button></div></section></div>
-    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>Rev 6</strong> · 01/01/2027</p>
+    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>Rev 7</strong> · 01/01/2027</p>
       <button class="primary-button" @click="exportBackup"><i class="pi pi-download"></i> Save backup file</button>
       <label class="secondary-button"><i class="pi pi-upload"></i> Import backup or CSV<input type="file" accept=".json,.csv,application/json,text/csv" hidden @change="importFile"></label>
       <button class="secondary-button" @click="menuOpen = false">Close</button></section></div>
