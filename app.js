@@ -9,7 +9,7 @@ const toList = v => Array.isArray(v) ? v.map(String) : String(v || '').split(','
 function normalise(c) {
   return { id: String(c.id || newId()), title: String(c.title || 'Untitled card'), contentType: c.contentType === 'List' ? 'List' : 'Text',
     body: String(c.body || ''), group: toList(c.group), tags: toList(c.tags), icon: String(c.icon || ''), locked: c.locked === true,
-    checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '' })) };
+    checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '', added: String(i.added || '') })) };
 }
 function readAll() { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw).map(normalise) : []; }
 function writeAll(list) {
@@ -109,8 +109,13 @@ const app = createApp({
       await refresh(); await syncChecklistSortable();
     }
     const setChecked = (cardId, itemId, checked) => changeItem(cardId, itemId, { checked });
-    const setDue = (cardId, itemId, due) => changeItem(cardId, itemId, { due }, due ? 'Added to calendar' : 'Removed from calendar');
-    function openPicker(event) { try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
+    // "added" records when the item first went on the calendar.
+    const stamp = () => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(',', '');
+    const setDue = (cardId, itemId, due) => {
+      const added = cards.value.find(c => c.id === cardId)?.checklist.find(i => i.id === itemId)?.added;
+      return changeItem(cardId, itemId, { due, added: due ? added || stamp() : '' }, due ? 'Added to calendar' : 'Removed from calendar');
+    };
+    function openPicker(event) { if (!matchMedia('(pointer: fine)').matches) return; try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
     function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; showCards(); }
     function exportBackup() {
       const link = document.createElement('a');
