@@ -47,3 +47,6 @@ button { color: inherit; }
 .added { font-size:.82rem !important; color:var(--p-text-color) !important; line-height:1.35; }
 .clock-date { font-size:.82rem !important; color:var(--p-text-color) !important; }
 @media (prefers-color-scheme: dark) { .due.late { color:#ff7b82; } }
+
+.stamp-button { flex:0 0 32px; height:36px; padding:0; border:0; background:none; color:var(--p-text-muted-color); cursor:pointer; }.stamp-button.set { color:var(--p-primary-color); }
+.time-pick { position:relative; display:inline-block; padding:0 4px; }.time-pick .add { font-weight:500; color:var(--p-primary-color); text-decoration:underline; }.time-pick input[type=time] { position:absolute; inset:-6px 0; width:100% !important; height:calc(100% + 12px) !important; opacity:0; }

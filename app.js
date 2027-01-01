@@ -9,7 +9,7 @@ const toList = v => Array.isArray(v) ? v.map(String) : String(v || '').split(','
 function normalise(c) {
   return { id: String(c.id || newId()), title: String(c.title || 'Untitled card'), contentType: c.contentType === 'List' ? 'List' : 'Text',
     body: String(c.body || ''), group: toList(c.group), tags: toList(c.tags), icon: String(c.icon || ''), locked: c.locked === true,
-    checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '', added: String(i.added || '') })) };
+    checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '', added: String(i.added || ''), dueTime: /^\d{2}:\d{2}$/.test(i.dueTime) ? i.dueTime : '' })) };
 }
 function readAll() { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw).map(normalise) : []; }
 function writeAll(list) {
@@ -84,7 +84,7 @@ const app = createApp({
     const today = ref(isoDate(new Date()));
     const month = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
     const pickedDay = ref('');
-    const dated = computed(() => cards.value.filter(c => c.contentType === 'List').flatMap(card => card.checklist.filter(i => i.due).map(item => ({ card, item }))).sort((a, b) => a.item.checked - b.item.checked || a.item.due.localeCompare(b.item.due)));
+    const dated = computed(() => cards.value.filter(c => c.contentType === 'List').flatMap(card => card.checklist.filter(i => i.due).map(item => ({ card, item }))).sort((a, b) => a.item.checked - b.item.checked || (a.item.due + a.item.dueTime).localeCompare(b.item.due + b.item.dueTime)));
     const overdueCount = computed(() => dated.value.filter(t => !t.item.checked && t.item.due < today.value).length);
     const agenda = computed(() => dated.value.filter(t => !pickedDay.value || t.item.due === pickedDay.value));
     const monthLabel = computed(() => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(month.value));
@@ -111,9 +111,14 @@ const app = createApp({
     const setChecked = (cardId, itemId, checked) => changeItem(cardId, itemId, { checked });
     // "added" records when the item first went on the calendar.
     const stamp = () => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(',', '');
+    const toggleStamp = (cardId, itemId) => {
+      const item = cards.value.find(c => c.id === cardId)?.checklist.find(i => i.id === itemId);
+      if (!item || (item.added && !confirm(`Remove the time stamp ${item.added}?`))) return;
+      return changeItem(cardId, itemId, { added: item.added ? '' : stamp() }, item.added ? 'Time stamp removed' : 'Time stamped');
+    };
+    const setDueTime = (cardId, itemId, dueTime) => changeItem(cardId, itemId, { dueTime }, dueTime ? 'Time set' : 'Time removed');
     const setDue = (cardId, itemId, due) => {
-      const added = cards.value.find(c => c.id === cardId)?.checklist.find(i => i.id === itemId)?.added;
-      return changeItem(cardId, itemId, { due, added: due ? added || stamp() : '' }, due ? 'Added to calendar' : 'Removed from calendar');
+      return changeItem(cardId, itemId, due ? { due } : { due, dueTime: '' }, due ? 'Added to calendar' : 'Removed from calendar');
     };
     function openPicker(event) { if (!matchMedia('(pointer: fine)').matches) return; try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
     function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; showCards(); }
@@ -280,7 +285,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
   },
 });
 
