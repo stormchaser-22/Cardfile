@@ -49,6 +49,20 @@ function parseCsv(text) {
   });
 }
 
+const UNFILED = '\u0000unfiled';
+const COLOUR_KEY = 'cardfile.tabcolours';
+const PASTELS = ['#ffd1dc', '#ffdfba', '#fff3b0', '#c9f2c7', '#c5e3ff', '#e2d1f9', '#b8efe6', '#f9cfc0', '#e6edb8', '#cdd6ff'];
+// A group keeps its colour once it has one, even when other groups are added.
+function tabColours(names) {
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(COLOUR_KEY)) || {}; } catch (e) { /* start again */ }
+  const used = name => Object.values(map).filter(v => v === name).length;
+  let added = false;
+  for (const name of names) if (!Object.hasOwn(map, name)) { map[name] = [...PASTELS].sort((a, b) => used(a) - used(b))[0]; added = true; }
+  if (added) try { localStorage.setItem(COLOUR_KEY, JSON.stringify(map)); } catch (e) { /* colours are not essential */ }
+  return map;
+}
+
 const app = createApp({
   setup() {
     const cards = ref([]);
@@ -79,7 +93,7 @@ const app = createApp({
     const draft = ref({ title: '', body: '', groupText: '', tagsText: '', icon: '', locked: false });
     let noticeTimer;
 
-    const view = ref('cards');
+    const view = ref('tabs');
     const menuOpen = ref(false);
     const today = ref(isoDate(new Date()));
     const month = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -98,12 +112,24 @@ const app = createApp({
       return Array.from({ length: total }, (_, i) => { const d = new Date(y, m, 1 - lead + i); const iso = isoDate(d); return { iso, number: d.getDate(), inMonth: d.getMonth() === m, tasks: tasksOn(iso) }; });
     });
     // The calendar gets its own history entry, so the device back button returns to the cards.
-    function showCalendar() { history.pushState({ calendar: true }, ''); view.value = 'calendar'; }
-    // An enlarged day is one more history step, so the back button closes it first.
-    function openDay(iso) { history.pushState({ calendar: true, day: iso }, ''); pickedDay.value = iso; }
+    // "depth" counts the steps away from the tabs, so the Tabs button can jump straight there.
+    const push = state => history.pushState({ ...state, depth: (history.state?.depth || 0) + 1 }, '');
+    // Tabs are the front page. Each step deeper is a history entry, so the back button walks out again.
+    function showCalendar() { push({ calendar: true }, ''); view.value = 'calendar'; }
+    function openDay(iso) { push({ calendar: true, day: iso }, ''); pickedDay.value = iso; }
     function closeDay() { if (history.state?.day) history.back(); pickedDay.value = ''; }
-    function showCards() { if (history.state?.calendar) history.go(history.state.day ? -2 : -1); view.value = 'cards'; pickedDay.value = ''; }
-    const onBack = event => { view.value = event.state?.calendar ? 'calendar' : 'cards'; pickedDay.value = event.state?.day || ''; };
+    function leaveCalendar() { if (history.state?.calendar) history.go(history.state.day ? -2 : -1); }
+    function openTab(name) {
+      search.value = ''; activeGroup.value = name; selectedId.value = null;
+      push({ cards: true, tab: name }, ''); view.value = 'cards';
+    }
+    function showTabs() { if (history.state?.depth) history.go(-history.state.depth); view.value = 'tabs'; }
+    const onBack = event => {
+      const state = event.state || {};
+      view.value = state.calendar ? 'calendar' : state.cards ? 'cards' : 'tabs';
+      pickedDay.value = state.day || '';
+      if (state.cards) activeGroup.value = state.tab;
+    };
     history.replaceState(null, '');
     window.addEventListener('popstate', onBack);
     function shiftMonth(step) { month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1); }
@@ -135,7 +161,19 @@ const app = createApp({
       return changeItem(cardId, itemId, due ? { due } : { due, dueTime: '' }, due ? 'Added to calendar' : 'Removed from calendar');
     };
     function openPicker(event) { if (!matchMedia('(pointer: fine)').matches) return; try { event.target.showPicker(); } catch (e) { /* the browser opens it itself */ } }
-    function openTask(card) { search.value = ''; activeGroup.value = ''; selectedId.value = card.id; showCards(); }
+    function openTask(card) {
+      search.value = ''; activeGroup.value = ''; selectedId.value = card.id; pickedDay.value = '';
+      push({ cards: true, tab: '' }, ''); view.value = 'cards';
+    }
+    const tabs = computed(() => {
+      const colours = tabColours(groups.value);
+      const count = name => cards.value.filter(c => c.group.includes(name)).length;
+      const loose = cards.value.filter(c => !c.group.length).length;
+      return [{ key: '', name: 'All cards', count: cards.value.length, colour: '#e5e7eb' },
+        ...groups.value.map(name => ({ key: name, name, count: count(name), colour: colours[name] })),
+        ...(loose && groups.value.length ? [{ key: UNFILED, name: 'Unfiled', count: loose, colour: '#f3ead8' }] : [])];
+    });
+    const currentTab = computed(() => tabs.value.find(t => t.key === activeGroup.value) || { name: activeGroup.value === UNFILED ? 'Unfiled' : activeGroup.value, colour: '#e5e7eb' });
     function exportBackup() {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([JSON.stringify(readAll(), null, 1)], { type: 'application/json' }));
@@ -174,7 +212,7 @@ const app = createApp({
         return prefixMatches(allText.match(/[\p{L}\p{N}]+/gu) || []) ? 2 : -1;
       };
       return cards.value
-        .filter(card => !activeGroup.value || (Array.isArray(card.group) && card.group.includes(activeGroup.value)))
+        .filter(card => !activeGroup.value || (activeGroup.value === UNFILED ? !card.group.length : card.group.includes(activeGroup.value)))
         .map((card, index) => ({ card, index, rank: query ? rank(card) : 0 }))
         .filter(item => !query || item.rank >= 0)
         .sort((a, b) => a.rank - b.rank || a.index - b.index)
@@ -209,7 +247,10 @@ const app = createApp({
       editorOpen.value = true;
       nextTick(() => titleInput.value && titleInput.value.focus());
     }
-    function newCard() { openEditor(null); }
+    function newCard() {
+      openEditor(null);
+      if (view.value === 'cards' && activeGroup.value && activeGroup.value !== UNFILED) draft.value.groupText = activeGroup.value;
+    }
     function editCard() { if (selectedCard.value && !selectedCard.value.locked) openEditor(selectedCard.value); }
     function closeEditor() { if (!saving.value) editorOpen.value = false; }
     async function saveCard() {
@@ -226,6 +267,8 @@ const app = createApp({
         else saved = await repo.cards.create(values);
         await refresh();
         selectedId.value = saved.id;
+        if (activeGroup.value && !(activeGroup.value === UNFILED ? !saved.group.length : saved.group.includes(activeGroup.value))) activeGroup.value = '';
+        if (view.value !== 'cards') { push({ cards: true, tab: activeGroup.value }, ''); view.value = 'cards'; }
         editorOpen.value = false;
         notify(editingId.value ? 'Card updated' : 'Card created');
         await syncChecklistSortable();
@@ -299,7 +342,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, leaveCalendar, openTab, showTabs, tabs, currentTab };
   },
 });
 

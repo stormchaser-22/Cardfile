@@ -13,21 +13,23 @@
 <body>
   <div id="app" class="page">
     <header class="topbar">
-      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile <span class="version">V13</span></h1></div></div>
+      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile <span class="version">V14</span></h1></div></div>
       <div class="live-clock" aria-label="Current date and time"><span class="clock-time">{{ currentTime }}</span><span class="clock-date">{{ currentDate }}</span></div>
-      <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view === 'calendar' ? showCards() : showCalendar()"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
+      <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view === 'calendar' ? leaveCalendar() : showCalendar()"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
       <button class="icon-button bar-button" aria-label="Backup and import" @click="menuOpen = true"><i class="pi pi-ellipsis-v"></i></button>
       <button class="primary-button add-button" aria-label="New card" @click="newCard"><i class="pi pi-plus"></i><span>New card</span></button>
     </header>
 
+    <main v-if="view === 'tabs'" class="binder" aria-label="Sections">
+      <button v-for="tab in tabs" :key="tab.key" class="divider" :style="{ background: tab.colour }" @click="openTab(tab.key)"><span class="divider-name">{{ tab.name }}</span><span class="divider-count">{{ tab.count }}</span></button>
+      <p v-if="!groups.length" class="body-empty">To add a tab, edit a card and type a name under Groups.</p>
+    </main>
+
     <main class="workspace" v-show="view === 'cards'">
       <div class="search-wrap"><i class="pi pi-search"></i><input :value="search" @input="onSearchInput" aria-label="Search cards" placeholder="Search…" type="search" inputmode="search" enterkeyhint="search"></div>
       <section class="library-pane" aria-label="Card list">
-        <div class="list-meta"><span>{{ filteredCards.length }} {{ filteredCards.length === 1 ? 'card' : 'cards' }}</span><button v-if="activeGroup" class="clear-filter" @click="activeGroup = ''">Clear group filter <i class="pi pi-times"></i></button></div>
-        <div v-if="groups.length" class="group-strip" aria-label="Filter by group">
-          <button class="group-chip" :class="{ chosen: !activeGroup }" @click="activeGroup = ''">All</button>
-          <button v-for="group in groups" :key="group" class="group-chip" :class="{ chosen: activeGroup === group }" @click="activeGroup = activeGroup === group ? '' : group">{{ group }}</button>
-        </div>
+        <button class="tab-back" :style="{ background: currentTab.colour }" @click="showTabs"><i class="pi pi-arrow-left"></i> <span>{{ currentTab.name }}</span></button>
+        <div class="list-meta"><span>{{ filteredCards.length }} {{ filteredCards.length === 1 ? 'card' : 'cards' }}</span></div>
         <div v-if="loading" class="empty-state"><i class="pi pi-spin pi-spinner"></i><p>Loading cards…</p></div>
         <div v-else-if="!filteredCards.length" class="empty-state">
           <i class="pi pi-inbox"></i><h2>{{ cards.length ? 'No matching cards' : 'Start your cardfile' }}</h2>
@@ -74,7 +76,7 @@
     </main>
 
     <main v-if="view === 'calendar'" class="calendar" @touchstart.passive="swipeStart" @touchend.passive="swipeEnd">
-      <div class="month-bar"><button class="secondary-button back-button" aria-label="Back to cards" @click="showCards"><i class="pi pi-arrow-left"></i> Cards</button><button class="icon-button" aria-label="Previous month" @click="shiftMonth(-1)"><i class="pi pi-angle-left"></i></button><h2>{{ monthLabel }}</h2><button class="icon-button" aria-label="Next month" @click="shiftMonth(1)"><i class="pi pi-angle-right"></i></button></div>
+      <div class="month-bar"><button class="secondary-button back-button" aria-label="Leave calendar" @click="leaveCalendar"><i class="pi pi-arrow-left"></i> Back</button><button class="icon-button" aria-label="Previous month" @click="shiftMonth(-1)"><i class="pi pi-angle-left"></i></button><h2>{{ monthLabel }}</h2><button class="icon-button" aria-label="Next month" @click="shiftMonth(1)"><i class="pi pi-angle-right"></i></button></div>
       <div class="weekdays"><span v-for="d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']" :key="d">{{ d }}</span></div>
       <div class="month-grid" :style="{ gridTemplateRows: 'repeat(' + monthDays.length / 7 + ', minmax(0, 1fr))' }">
         <button v-for="day in monthDays" :key="day.iso" class="day" :class="{ outside: !day.inMonth, today: day.iso === today }" :aria-label="ukDate(day.iso)" @click="openDay(day.iso)">
@@ -113,7 +115,7 @@
       </section>
     </div>
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null"><section class="confirm-dialog" role="alertdialog" aria-modal="true"><div class="confirm-icon"><i class="pi pi-trash"></i></div><h2>Delete this card?</h2><p>“{{ deleteTarget.title }}” will be permanently deleted.</p><div class="dialog-footer"><button class="secondary-button" @click="deleteTarget = null">Cancel</button><button class="danger-button" @click="deleteCard">Delete</button></div></section></div>
-    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>V13</strong> · 02/01/2027</p>
+    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>V14</strong> · 02/01/2027</p>
       <button class="primary-button" @click="exportBackup"><i class="pi pi-download"></i> Save backup file</button>
       <label class="secondary-button"><i class="pi pi-upload"></i> Import backup or CSV<input type="file" accept=".json,.csv,application/json,text/csv" hidden @change="importFile"></label>
       <button class="secondary-button" @click="menuOpen = false">Close</button></section></div>
