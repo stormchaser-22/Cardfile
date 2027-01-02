@@ -51,6 +51,9 @@ function parseCsv(text) {
 
 const UNFILED = '\u0000unfiled';
 const COLOUR_KEY = 'cardfile.tabcolours';
+const TABS_KEY = 'cardfile.tabs';
+function readTabs() { try { const list = JSON.parse(localStorage.getItem(TABS_KEY)); return Array.isArray(list) ? list.map(String) : []; } catch (e) { return []; } }
+const writeTabs = list => localStorage.setItem(TABS_KEY, JSON.stringify([...new Set(list)]));
 const PASTELS = ['#ffd1dc', '#ffdfba', '#fff3b0', '#c9f2c7', '#c5e3ff', '#e2d1f9', '#b8efe6', '#f9cfc0', '#e6edb8', '#cdd6ff'];
 // A group keeps its colour once it has one, even when other groups are added.
 function tabColours(names) {
@@ -90,7 +93,7 @@ const app = createApp({
     const checklistEl = ref(null);
     let checklistSortable = null;
     let checklistDragging = false;
-    const draft = ref({ title: '', body: '', groupText: '', tagsText: '', icon: '', locked: false });
+    const draft = ref({ title: '', body: '', groups: [], newGroup: '', tagsText: '', icon: '', locked: false });
     let noticeTimer;
 
     const view = ref('tabs');
@@ -176,7 +179,7 @@ const app = createApp({
     const currentTab = computed(() => tabs.value.find(t => t.key === activeGroup.value) || { name: activeGroup.value === UNFILED ? 'Unfiled' : activeGroup.value, colour: '#e5e7eb' });
     function exportBackup() {
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(readAll(), null, 1)], { type: 'application/json' }));
+      link.href = URL.createObjectURL(new Blob([JSON.stringify({ cards: readAll(), tabs: readTabs(), colours: JSON.parse(localStorage.getItem(COLOUR_KEY) || '{}') }, null, 1)], { type: 'application/json' }));
       link.download = `cardfile-backup-${today.value}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
@@ -188,14 +191,57 @@ const app = createApp({
         const text = await file.text();
         let incoming;
         if (/\.csv$/i.test(file.name)) incoming = parseCsv(text);
-        else { const data = JSON.parse(text); if (!Array.isArray(data)) throw new Error('That is not a Cardfile backup'); incoming = data.map(normalise); }
+        else {
+          const data = JSON.parse(text);
+          const list = Array.isArray(data) ? data : data?.cards;
+          if (!Array.isArray(list)) throw new Error('That is not a Cardfile backup');
+          incoming = list.map(normalise);
+          if (Array.isArray(data.tabs)) writeTabs([...readTabs(), ...data.tabs.map(String)]);
+          if (data.colours) localStorage.setItem(COLOUR_KEY, JSON.stringify({ ...data.colours, ...JSON.parse(localStorage.getItem(COLOUR_KEY) || '{}') }));
+        }
         const all = new Map(readAll().map(c => [c.id, c]));
         incoming.forEach(c => all.set(c.id, c));
         writeAll([...all.values()]);
         await refresh(); menuOpen.value = false; notify(`${incoming.length} cards imported`);
       } catch (error) { menuOpen.value = false; notify(error.message || 'Could not import that file'); }
     }
-    const groups = computed(() => [...new Set(cards.value.flatMap(card => Array.isArray(card.group) ? card.group : []))].sort((a, b) => a.localeCompare(b)));
+    const savedTabs = ref(readTabs());
+    const groups = computed(() => [...new Set([...savedTabs.value, ...cards.value.flatMap(card => Array.isArray(card.group) ? card.group : [])])].sort((a, b) => a.localeCompare(b)));
+    function keepTabs() { const all = [...new Set([...readTabs(), ...cards.value.flatMap(card => card.group)])]; writeTabs(all); savedTabs.value = all; }
+    // use the existing spelling if a typed name matches a tab apart from capitals
+    const sameTab = name => groups.value.find(g => g.toLocaleLowerCase() === name.toLocaleLowerCase()) || name;
+    // 14: new and delete
+    const tabDialog = ref('');
+    const newTabName = ref('');
+    const tabError = ref('');
+    function askNewTab() { newTabName.value = ''; tabError.value = ''; tabDialog.value = 'new'; }
+    function createTab() {
+      const name = newTabName.value.trim();
+      if (!name) return;
+      if (name.includes(',')) tabError.value = 'Please leave out commas.';
+      else if (['all cards', 'unfiled'].includes(name.toLocaleLowerCase()) || sameTab(name) !== name || groups.value.includes(name)) tabError.value = 'There is already a tab with that name.';
+      else { writeTabs([...readTabs(), name]); savedTabs.value = readTabs(); tabDialog.value = ''; notify('Tab added'); }
+    }
+    async function deleteTab(name) {
+      const count = cards.value.filter(c => c.group.includes(name)).length;
+      if (!confirm(`Delete the "${name}" tab?\n\nNo cards are deleted. ${count} card(s) will be taken off this tab.`)) return;
+      try {
+        writeAll(readAll().map(c => ({ ...c, group: c.group.filter(g => g !== name) })));
+        writeTabs(readTabs().filter(t => t !== name));
+        const colours = JSON.parse(localStorage.getItem(COLOUR_KEY) || '{}'); delete colours[name]; localStorage.setItem(COLOUR_KEY, JSON.stringify(colours));
+        savedTabs.value = readTabs(); await refresh(); tabDialog.value = ''; notify('Tab deleted');
+      } catch (error) { notify(error.message || 'Could not delete the tab'); }
+    }
+    // 13: add several cards to the open tab
+    const chosen = ref([]);
+    const otherCards = computed(() => cards.value.filter(c => !c.group.includes(activeGroup.value)));
+    const canAddCards = computed(() => activeGroup.value && activeGroup.value !== UNFILED);
+    function askAddCards() { chosen.value = []; tabDialog.value = 'add'; }
+    async function addToTab() {
+      const name = activeGroup.value, ids = new Set(chosen.value);
+      try { writeAll(readAll().map(c => ids.has(c.id) ? { ...c, group: [...new Set([...c.group, name])] } : c)); await refresh(); tabDialog.value = ''; notify(`${ids.size} card(s) added`); }
+      catch (error) { notify(error.message || 'Could not add the cards'); }
+    }
     const filteredCards = computed(() => {
       const query = search.value.trim().toLocaleLowerCase();
       const queryWords = query.match(/[\p{L}\p{N}]+/gu) || [];
@@ -229,7 +275,7 @@ const app = createApp({
         else if (selectedId.value && !cards.value.some(card => card.id === selectedId.value)) selectedId.value = null;
       } catch (error) {
         errorMessage.value = error.message || 'Could not load cards.';
-      } finally { loading.value = false; }
+      } finally { keepTabs(); loading.value = false; }
     }
     function onSearchInput(event) {
       search.value = event.target.value;
@@ -242,14 +288,14 @@ const app = createApp({
     function splitValues(value) { return value.split(',').map(item => item.trim()).filter(Boolean).filter((item, index, all) => all.findIndex(v => v.toLocaleLowerCase() === item.toLocaleLowerCase()) === index); }
     function openEditor(card) {
       editingId.value = card ? card.id : null;
-      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked, journal: !!card.journal } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false, journal: false };
+      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n\n'), groups: [...(card.group || [])], newGroup: '', tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked, journal: !!card.journal } : { title: '', contentType: 'Text', body: '', checklistText: '', groups: [], newGroup: '', tagsText: '', icon: '', locked: false, journal: false };
       errorMessage.value = '';
       editorOpen.value = true;
       nextTick(() => titleInput.value && titleInput.value.focus());
     }
     function newCard() {
       openEditor(null);
-      if (view.value === 'cards' && activeGroup.value && activeGroup.value !== UNFILED) draft.value.groupText = activeGroup.value;
+      if (view.value === 'cards' && activeGroup.value && activeGroup.value !== UNFILED) draft.value.groups = [activeGroup.value];
     }
     function editCard() { if (selectedCard.value && !selectedCard.value.locked) openEditor(selectedCard.value); }
     function closeEditor() { if (!saving.value) editorOpen.value = false; }
@@ -260,7 +306,7 @@ const app = createApp({
       const listItems = draft.value.checklistText.split('\n').map(text => text.trim()).filter(Boolean);
       const oldItems = [...(cards.value.find(c => c.id === editingId.value)?.checklist || [])];
       const checklist = listItems.map(text => { const at = oldItems.findIndex(item => item.text === text); return at < 0 ? { text } : oldItems.splice(at, 1)[0]; });
-      const values = { title, contentType: draft.value.contentType, body: draft.value.contentType === 'Text' ? draft.value.body.trim() : '', checklist: draft.value.contentType === 'List' ? checklist : [], group: splitValues(draft.value.groupText), tags: splitValues(draft.value.tagsText), icon: draft.value.icon.trim(), locked: !!draft.value.locked, journal: !!draft.value.journal };
+      const values = { title, contentType: draft.value.contentType, body: draft.value.contentType === 'Text' ? draft.value.body.trim() : '', checklist: draft.value.contentType === 'List' ? checklist : [], group: [...new Set([...draft.value.groups, ...splitValues(draft.value.newGroup).map(sameTab)])], tags: splitValues(draft.value.tagsText), icon: draft.value.icon.trim(), locked: !!draft.value.locked, journal: !!draft.value.journal };
       try {
         let saved;
         if (editingId.value) saved = await repo.cards.update(editingId.value, values);
@@ -342,7 +388,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, leaveCalendar, openTab, showTabs, tabs, currentTab };
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, tabDialog, newTabName, tabError, askNewTab, createTab, deleteTab, chosen, otherCards, canAddCards, askAddCards, addToTab, leaveCalendar, openTab, showTabs, tabs, currentTab };
   },
 });
 

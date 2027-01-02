@@ -13,7 +13,7 @@
 <body>
   <div id="app" class="page">
     <header class="topbar">
-      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile <span class="version">V14</span></h1></div></div>
+      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile <span class="version">V15</span></h1></div></div>
       <div class="live-clock" aria-label="Current date and time"><span class="clock-time">{{ currentTime }}</span><span class="clock-date">{{ currentDate }}</span></div>
       <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view === 'calendar' ? leaveCalendar() : showCalendar()"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
       <button class="icon-button bar-button" aria-label="Backup and import" @click="menuOpen = true"><i class="pi pi-ellipsis-v"></i></button>
@@ -22,13 +22,14 @@
 
     <main v-if="view === 'tabs'" class="binder" aria-label="Sections">
       <button v-for="tab in tabs" :key="tab.key" class="divider" :style="{ background: tab.colour }" @click="openTab(tab.key)"><span class="divider-name">{{ tab.name }}</span><span class="divider-count">{{ tab.count }}</span></button>
-      <p v-if="!groups.length" class="body-empty">To add a tab, edit a card and type a name under Groups.</p>
+      <div class="tab-actions"><button class="secondary-button" @click="askNewTab"><i class="pi pi-plus"></i> New tab</button><button class="secondary-button" :disabled="!groups.length" @click="tabDialog = 'delete'"><i class="pi pi-trash"></i> Delete tab</button></div>
     </main>
 
     <main class="workspace" v-show="view === 'cards'">
       <div class="search-wrap"><i class="pi pi-search"></i><input :value="search" @input="onSearchInput" aria-label="Search cards" placeholder="Search…" type="search" inputmode="search" enterkeyhint="search"></div>
       <section class="library-pane" aria-label="Card list">
         <button class="tab-back" :style="{ background: currentTab.colour }" @click="showTabs"><i class="pi pi-arrow-left"></i> <span>{{ currentTab.name }}</span></button>
+        <button v-if="canAddCards" class="secondary-button add-to-tab" @click="askAddCards"><i class="pi pi-plus"></i> Add cards</button>
         <div class="list-meta"><span>{{ filteredCards.length }} {{ filteredCards.length === 1 ? 'card' : 'cards' }}</span></div>
         <div v-if="loading" class="empty-state"><i class="pi pi-spin pi-spinner"></i><p>Loading cards…</p></div>
         <div v-else-if="!filteredCards.length" class="empty-state">
@@ -104,7 +105,9 @@
           <label for="card-content-type">Card content</label><select id="card-content-type" v-model="draft.contentType" class="text-field" aria-label="Card content type"><option value="Text">Text</option><option value="List">List</option></select>
           <template v-if="draft.contentType === 'List'"><label for="card-checklist">List items <span class="field-hint">one item per line</span></label><textarea id="card-checklist" v-model="draft.checklistText" class="text-field body-field" placeholder="Milk&#10;Bread&#10;Eggs" enterkeyhint="enter"></textarea></template>
           <template v-else><label for="card-body">Notes</label><textarea id="card-body" v-model="draft.body" class="text-field body-field" placeholder="Write anything you want to remember…" enterkeyhint="enter"></textarea></template>
-          <label for="card-group">Groups <span class="field-hint">comma-separated</span></label><input id="card-group" v-model="draft.groupText" class="text-field" type="text" placeholder="e.g. Work, Personal" enterkeyhint="next">
+          <span class="field-label">Tabs</span>
+          <div v-if="groups.length" class="tab-picks"><label v-for="group in groups" :key="group" class="tab-pick" :class="{ on: draft.groups.includes(group) }"><input type="checkbox" v-model="draft.groups" :value="group"> {{ group }}</label></div>
+          <input id="card-group" v-model="draft.newGroup" class="text-field" type="text" aria-label="New tab name" placeholder="Or type a new tab name" enterkeyhint="next">
           <label for="card-tags">Tags <span class="field-hint">comma-separated</span></label><input id="card-tags" v-model="draft.tagsText" class="text-field" type="text" placeholder="e.g. urgent, idea" enterkeyhint="next">
           <label for="card-icon">Icon or emoji <span class="field-hint">optional</span></label><input id="card-icon" v-model="draft.icon" class="text-field" type="text" maxlength="12" placeholder="📌" enterkeyhint="done">
           <label class="lock-option"><input v-model="draft.journal" type="checkbox"> <span><strong>Journal card</strong><small>Its dates never turn red</small></span></label>
@@ -115,10 +118,17 @@
       </section>
     </div>
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null"><section class="confirm-dialog" role="alertdialog" aria-modal="true"><div class="confirm-icon"><i class="pi pi-trash"></i></div><h2>Delete this card?</h2><p>“{{ deleteTarget.title }}” will be permanently deleted.</p><div class="dialog-footer"><button class="secondary-button" @click="deleteTarget = null">Cancel</button><button class="danger-button" @click="deleteCard">Delete</button></div></section></div>
-    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>V14</strong> · 02/01/2027</p>
+    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>V15</strong> · 02/01/2027</p>
       <button class="primary-button" @click="exportBackup"><i class="pi pi-download"></i> Save backup file</button>
       <label class="secondary-button"><i class="pi pi-upload"></i> Import backup or CSV<input type="file" accept=".json,.csv,application/json,text/csv" hidden @change="importFile"></label>
       <button class="secondary-button" @click="menuOpen = false">Close</button></section></div>
+    <div v-if="tabDialog" class="modal-backdrop" @click.self="tabDialog = ''"><section class="confirm-dialog tab-dialog" role="dialog" aria-modal="true">
+      <template v-if="tabDialog === 'new'"><h2>New tab</h2><input v-model="newTabName" class="text-field" maxlength="40" aria-label="Tab name" placeholder="Tab name" @keyup.enter="createTab"><p v-if="tabError" class="error-message">{{ tabError }}</p><button class="primary-button" :disabled="!newTabName.trim()" @click="createTab">Create tab</button></template>
+      <template v-else-if="tabDialog === 'delete'"><h2>Delete a tab</h2><p>Your cards are kept.</p><button v-for="group in groups" :key="group" class="secondary-button delete-tab" @click="deleteTab(group)"><span>{{ group }}</span><i class="pi pi-trash"></i></button></template>
+      <template v-else><h2>Add cards to {{ activeGroup }}</h2><p v-if="!otherCards.length">Every card is already on this tab.</p>
+        <div class="pick-list"><label v-for="card in otherCards" :key="card.id"><input type="checkbox" v-model="chosen" :value="card.id"> <span>{{ card.title }}</span></label></div>
+        <button class="primary-button add-chosen" :disabled="!chosen.length" @click="addToTab">Add {{ chosen.length || '' }}</button></template>
+      <button class="secondary-button" @click="tabDialog = ''">Cancel</button></section></div>
     <div v-if="notice" class="notice" role="status"><i class="pi pi-check-circle"></i>{{ notice }}</div>
   </div>
   <script src="vue.global.prod.js"></script>

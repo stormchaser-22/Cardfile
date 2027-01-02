@@ -76,3 +76,13 @@ button { color: inherit; }
 .tab-back { display:flex; align-items:center; gap:6px; width:100%; min-height:40px; margin-bottom:4px; padding:0 8px; border:1px solid #0000001f; border-radius:6px 16px 16px 6px; color:#1f2937; font-weight:700; cursor:pointer; }
 .tab-back span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .month-grid .day.today { box-shadow:inset 0 0 0 3px #2563eb; }
+
+.tab-actions { display:flex; gap:10px; margin-top:8px; }.tab-actions button { flex:1; min-height:44px; }
+.add-to-tab { width:100%; min-height:38px; padding:0 4px !important; margin-bottom:4px; font-size:.85rem; }
+.field-label { font-weight:700; font-size:.85rem; }
+.tab-picks { display:flex; flex-wrap:wrap; gap:8px; }
+.editor-fields .tab-pick { display:flex; align-items:center; gap:6px; margin:0; padding:8px 12px; border:1px solid var(--p-content-border-color); border-radius:99px; font-weight:500; }.tab-pick.on { background:var(--p-primary-200); }
+.tab-pick input, .pick-list input { width:20px; height:20px; flex:0 0 20px; }
+.tab-dialog { max-height:85dvh; overflow:auto; display:flex; flex-direction:column; gap:10px; }.tab-dialog > * { flex:0 0 auto; width:100%; }
+.delete-tab { display:flex; justify-content:space-between; align-items:center; min-height:42px; }
+.pick-list { max-height:45dvh; overflow:auto; text-align:left; }.pick-list label { display:flex; align-items:center; gap:10px; padding:10px 2px; border-bottom:1px solid var(--p-content-border-color); }
