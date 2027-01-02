@@ -123,7 +123,7 @@ const app = createApp({
     function closeDay() { if (history.state?.day) history.back(); pickedDay.value = ''; }
     function leaveCalendar() { if (history.state?.calendar) history.go(history.state.day ? -2 : -1); }
     function openTab(name) {
-      search.value = ''; activeGroup.value = name; selectedId.value = null;
+      search.value = ''; activeGroup.value = name; selectedId.value = filteredCards.value[0]?.id ?? null;
       push({ cards: true, tab: name }, ''); view.value = 'cards';
     }
     function showTabs() { if (history.state?.depth) history.go(-history.state.depth); view.value = 'tabs'; }
@@ -221,6 +221,23 @@ const app = createApp({
       if (name.includes(',')) tabError.value = 'Please leave out commas.';
       else if (['all cards', 'unfiled'].includes(name.toLocaleLowerCase()) || sameTab(name) !== name || groups.value.includes(name)) tabError.value = 'There is already a tab with that name.';
       else { writeTabs([...readTabs(), name]); savedTabs.value = readTabs(); tabDialog.value = ''; notify('Tab added'); }
+    }
+    const oldTabName = ref('');
+    function askRename(name) { oldTabName.value = name; newTabName.value = name; tabError.value = ''; tabDialog.value = 'rename'; }
+    async function renameTab() {
+      const from = oldTabName.value, to = newTabName.value.trim(), lower = to.toLocaleLowerCase();
+      if (!to) return;
+      if (to === from) { tabDialog.value = ''; return; }
+      if (to.includes(',')) { tabError.value = 'Please leave out commas.'; return; }
+      if (['all cards', 'unfiled'].includes(lower) || groups.value.some(g => g !== from && g.toLocaleLowerCase() === lower)) { tabError.value = 'There is already a tab with that name.'; return; }
+      try {
+        const swap = list => [...new Set(list.map(g => g === from ? to : g))];
+        writeAll(readAll().map(c => ({ ...c, group: swap(c.group) })));
+        writeTabs(swap(readTabs()));
+        const colours = JSON.parse(localStorage.getItem(COLOUR_KEY) || '{}');
+        if (colours[from]) { colours[to] = colours[from]; delete colours[from]; localStorage.setItem(COLOUR_KEY, JSON.stringify(colours)); }
+        savedTabs.value = readTabs(); await refresh(); tabDialog.value = ''; notify('Tab renamed');
+      } catch (error) { notify(error.message || 'Could not rename the tab'); }
     }
     async function deleteTab(name) {
       const count = cards.value.filter(c => c.group.includes(name)).length;
@@ -388,7 +405,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, tabDialog, newTabName, tabError, askNewTab, createTab, deleteTab, chosen, otherCards, canAddCards, askAddCards, addToTab, leaveCalendar, openTab, showTabs, tabs, currentTab };
+    return { askRename, renameTab, cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, tabDialog, newTabName, tabError, askNewTab, createTab, deleteTab, chosen, otherCards, canAddCards, askAddCards, addToTab, leaveCalendar, openTab, showTabs, tabs, currentTab };
   },
 });
 

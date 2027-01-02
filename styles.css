@@ -86,3 +86,6 @@ button { color: inherit; }
 .tab-dialog { max-height:85dvh; overflow:auto; display:flex; flex-direction:column; gap:10px; }.tab-dialog > * { flex:0 0 auto; width:100%; }
 .delete-tab { display:flex; justify-content:space-between; align-items:center; min-height:42px; }
 .pick-list { max-height:45dvh; overflow:auto; text-align:left; }.pick-list label { display:flex; align-items:center; gap:10px; padding:10px 2px; border-bottom:1px solid var(--p-content-border-color); }
+
+.topbar .tab-actions { display:flex; gap:4px; margin:0; padding:0; width:auto; }.tab-actions .bar-button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; width:54px; height:44px; font-size:.9rem; }.tab-actions .bar-button span { font-size:.62rem; white-space:nowrap; }.tab-actions .bar-button:disabled { opacity:.35; }
+@media (max-width:680px) { .topbar { flex-wrap:wrap; }.topbar .tab-actions { order:5; flex:0 0 100%; justify-content:flex-end; } }
