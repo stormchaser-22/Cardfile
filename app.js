@@ -8,7 +8,7 @@ const ukDate = iso => iso.split('-').reverse().join('/');
 const toList = v => Array.isArray(v) ? v.map(String) : String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 function normalise(c) {
   return { id: String(c.id || newId()), title: String(c.title || 'Untitled card'), contentType: c.contentType === 'List' ? 'List' : 'Text',
-    body: String(c.body || ''), group: toList(c.group), tags: toList(c.tags), icon: String(c.icon || ''), locked: c.locked === true,
+    body: String(c.body || ''), group: toList(c.group), tags: toList(c.tags), icon: String(c.icon || ''), locked: c.locked === true, journal: c.journal === true,
     checklist: (Array.isArray(c.checklist) ? c.checklist : []).map(i => ({ id: String(i.id || newId()), text: String(i.text || ''), checked: i.checked === true, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due) ? i.due : '', added: String(i.added || ''), dueTime: /^\d{2}:\d{2}$/.test(i.dueTime) ? i.dueTime : '' })) };
 }
 function readAll() { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw).map(normalise) : []; }
@@ -85,22 +85,36 @@ const app = createApp({
     const month = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
     const pickedDay = ref('');
     const dated = computed(() => cards.value.filter(c => c.contentType === 'List').flatMap(card => card.checklist.filter(i => i.due).map(item => ({ card, item }))).sort((a, b) => a.item.checked - b.item.checked || (a.item.due + a.item.dueTime).localeCompare(b.item.due + b.item.dueTime)));
-    const overdueCount = computed(() => dated.value.filter(t => !t.item.checked && t.item.due < today.value).length);
-    const agenda = computed(() => dated.value.filter(t => !pickedDay.value || t.item.due === pickedDay.value));
+    const overdueCount = computed(() => dated.value.filter(t => !t.card.journal && !t.item.checked && t.item.due < today.value).length);
+    // Within a day: timed events first, in time order.
+    const tasksOn = iso => dated.value.filter(t => t.item.due === iso).sort((a, b) => (a.item.dueTime || '99').localeCompare(b.item.dueTime || '99'));
+    const pickedTasks = computed(() => tasksOn(pickedDay.value));
+    const isLate = t => !t.card.journal && !t.item.checked && t.item.due < today.value;
     const monthLabel = computed(() => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(month.value));
     const monthDays = computed(() => {
       const y = month.value.getFullYear(), m = month.value.getMonth();
       const lead = (month.value.getDay() + 6) % 7;
       const total = Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7) * 7;
-      return Array.from({ length: total }, (_, i) => { const d = new Date(y, m, 1 - lead + i); const iso = isoDate(d); return { iso, number: d.getDate(), inMonth: d.getMonth() === m, open: dated.value.some(t => t.item.due === iso && !t.item.checked) }; });
+      return Array.from({ length: total }, (_, i) => { const d = new Date(y, m, 1 - lead + i); const iso = isoDate(d); return { iso, number: d.getDate(), inMonth: d.getMonth() === m, tasks: tasksOn(iso) }; });
     });
     // The calendar gets its own history entry, so the device back button returns to the cards.
     function showCalendar() { history.pushState({ calendar: true }, ''); view.value = 'calendar'; }
-    function showCards() { if (history.state?.calendar) history.back(); view.value = 'cards'; }
-    const onBack = event => { view.value = event.state?.calendar ? 'calendar' : 'cards'; };
+    // An enlarged day is one more history step, so the back button closes it first.
+    function openDay(iso) { history.pushState({ calendar: true, day: iso }, ''); pickedDay.value = iso; }
+    function closeDay() { if (history.state?.day) history.back(); pickedDay.value = ''; }
+    function showCards() { if (history.state?.calendar) history.go(history.state.day ? -2 : -1); view.value = 'cards'; pickedDay.value = ''; }
+    const onBack = event => { view.value = event.state?.calendar ? 'calendar' : 'cards'; pickedDay.value = event.state?.day || ''; };
     history.replaceState(null, '');
     window.addEventListener('popstate', onBack);
-    function shiftMonth(step) { month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1); pickedDay.value = ''; }
+    function shiftMonth(step) { month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1); }
+    let touch = null;
+    function swipeStart(event) { touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null; }
+    function swipeEnd(event) {
+      if (!touch) return;
+      const dx = event.changedTouches[0].clientX - touch.x, dy = event.changedTouches[0].clientY - touch.y;
+      touch = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) shiftMonth(dx < 0 ? 1 : -1);
+    }
     async function changeItem(cardId, itemId, change, message) {
       const card = cards.value.find(c => c.id === cardId);
       if (!card || card.locked) return;
@@ -190,7 +204,7 @@ const app = createApp({
     function splitValues(value) { return value.split(',').map(item => item.trim()).filter(Boolean).filter((item, index, all) => all.findIndex(v => v.toLocaleLowerCase() === item.toLocaleLowerCase()) === index); }
     function openEditor(card) {
       editingId.value = card ? card.id : null;
-      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false };
+      draft.value = card ? { title: card.title || '', contentType: card.contentType || 'Text', body: card.body || '', checklistText: (card.checklist || []).map(item => item.text || '').join('\n\n'), groupText: (card.group || []).join(', '), tagsText: (card.tags || []).join(', '), icon: card.icon || '', locked: !!card.locked, journal: !!card.journal } : { title: '', contentType: 'Text', body: '', checklistText: '', groupText: '', tagsText: '', icon: '', locked: false, journal: false };
       errorMessage.value = '';
       editorOpen.value = true;
       nextTick(() => titleInput.value && titleInput.value.focus());
@@ -205,7 +219,7 @@ const app = createApp({
       const listItems = draft.value.checklistText.split('\n').map(text => text.trim()).filter(Boolean);
       const oldItems = [...(cards.value.find(c => c.id === editingId.value)?.checklist || [])];
       const checklist = listItems.map(text => { const at = oldItems.findIndex(item => item.text === text); return at < 0 ? { text } : oldItems.splice(at, 1)[0]; });
-      const values = { title, contentType: draft.value.contentType, body: draft.value.contentType === 'Text' ? draft.value.body.trim() : '', checklist: draft.value.contentType === 'List' ? checklist : [], group: splitValues(draft.value.groupText), tags: splitValues(draft.value.tagsText), icon: draft.value.icon.trim(), locked: !!draft.value.locked };
+      const values = { title, contentType: draft.value.contentType, body: draft.value.contentType === 'Text' ? draft.value.body.trim() : '', checklist: draft.value.contentType === 'List' ? checklist : [], group: splitValues(draft.value.groupText), tags: splitValues(draft.value.tagsText), icon: draft.value.icon.trim(), locked: !!draft.value.locked, journal: !!draft.value.journal };
       try {
         let saved;
         if (editingId.value) saved = await repo.cards.update(editingId.value, values);
@@ -285,7 +299,7 @@ const app = createApp({
     watch(() => [selectedId.value, selectedCard.value?.contentType, selectedCard.value?.locked], syncChecklistSortable);
     onMounted(() => { refresh(); window.addEventListener('storage', refresh); updateClock(); clockTimer = setInterval(updateClock, 1000); });
     onBeforeUnmount(() => { window.removeEventListener('storage', refresh); if (clockTimer) clearInterval(clockTimer); checklistSortable?.destroy(); clearTimeout(noticeTimer); });
-    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, agenda, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
+    return { cards, loading, checklistEl, currentTime, currentDate, search, onSearchInput, activeGroup, selectedId, selectedCard, filteredCards, groups, editorOpen, editingId, saving, checklistSaving, errorMessage, deleteTarget, notice, draft, titleInput, newCard, selectCard, editCard, closeEditor, saveCard, askDelete, deleteCard, unlockCard, toggleChecklist, plainText, excerpt, view, menuOpen, today, pickedDay, pickedTasks, isLate, openDay, closeDay, swipeStart, swipeEnd, overdueCount, monthLabel, monthDays, shiftMonth, setChecked, setDue, openPicker, setDueTime, toggleStamp, openTask, exportBackup, importFile, ukDate, showCalendar, showCards };
   },
 });
 

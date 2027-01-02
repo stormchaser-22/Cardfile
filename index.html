@@ -13,7 +13,7 @@
 <body>
   <div id="app" class="page">
     <header class="topbar">
-      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile</h1></div></div>
+      <div class="brand"><div class="brand-mark"><i class="pi pi-book"></i></div><div><p class="eyebrow">YOUR PERSONAL ARCHIVE</p><h1>Cardfile <span class="version">V13</span></h1></div></div>
       <div class="live-clock" aria-label="Current date and time"><span class="clock-time">{{ currentTime }}</span><span class="clock-date">{{ currentDate }}</span></div>
       <button class="icon-button bar-button" :class="{ on: view === 'calendar' }" aria-label="Calendar" @click="view === 'calendar' ? showCards() : showCalendar()"><i :class="view === 'calendar' ? 'pi pi-clone' : 'pi pi-calendar'"></i><span v-if="overdueCount && view !== 'calendar'" class="badge">{{ overdueCount }}</span></button>
       <button class="icon-button bar-button" aria-label="Backup and import" @click="menuOpen = true"><i class="pi pi-ellipsis-v"></i></button>
@@ -61,7 +61,7 @@
             <p v-if="!selectedCard.checklist || !selectedCard.checklist.length" class="body-empty">This list is empty. Add items with the edit button.</p>
             <div ref="checklistEl" class="checklist-list">
               <div v-for="(item, index) in (selectedCard.checklist || [])" :key="item.id" class="checklist-item" :class="{ checked: item.checked }">
-                <span class="checklist-text">{{ item.text }}<small v-if="item.added" class="due">{{ item.added }}</small><small v-else-if="item.due" class="due" :class="{ late: !item.checked && item.due < today }">{{ ukDate(item.due) }} <span v-if="!selectedCard.locked" class="time-pick"><span :class="{ add: !item.dueTime }">{{ item.dueTime || '+ time' }}</span><input type="time" :value="item.dueTime" :aria-label="'Due time for ' + item.text" @pointerdown.stop @mousedown.stop @touchstart.stop @click="openPicker" @change="setDueTime(selectedCard.id, item.id, $event.target.value)"></span><span v-else>{{ item.dueTime }}</span></small></span>
+                <span class="checklist-text">{{ item.text }}<small v-if="item.added" class="due">{{ item.added }}</small><small v-else-if="item.due" class="due" :class="{ late: !selectedCard.journal && !item.checked && item.due < today }">{{ ukDate(item.due) }} <span v-if="!selectedCard.locked" class="time-pick"><span :class="{ add: !item.dueTime }">{{ item.dueTime || '+ time' }}</span><input type="time" :value="item.dueTime" :aria-label="'Due time for ' + item.text" @pointerdown.stop @mousedown.stop @touchstart.stop @click="openPicker" @change="setDueTime(selectedCard.id, item.id, $event.target.value)"></span><span v-else>{{ item.dueTime }}</span></small></span>
                 <span class="item-tools"><input type="checkbox" @pointerdown.stop @mousedown.stop @touchstart.stop :checked="item.checked" :disabled="selectedCard.locked || checklistSaving" @change="toggleChecklist(index, $event.target.checked)"><button v-if="!selectedCard.locked" type="button" class="stamp-button" :class="{ set: item.added }" aria-label="Time stamp" @pointerdown.stop @mousedown.stop @touchstart.stop @click="toggleStamp(selectedCard.id, item.id)"><i class="pi pi-clock"></i></button><span v-if="!selectedCard.locked" class="date-pick" :class="{ set: item.due }"><i class="pi pi-calendar-plus"></i><input type="date" :value="item.due" :aria-label="'Due date for ' + item.text" @change="setDue(selectedCard.id, item.id, $event.target.value)" @click="openPicker"></span><span v-if="!selectedCard.locked" class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder"><i class="pi pi-bars"></i></span></span>
               </div>
             </div>
@@ -73,20 +73,26 @@
       </section>
     </main>
 
-    <main v-if="view === 'calendar'" class="calendar">
-      <button class="secondary-button back-button" @click="showCards"><i class="pi pi-arrow-left"></i> Back to cards</button>
-      <div class="month-bar"><button class="icon-button" aria-label="Previous month" @click="shiftMonth(-1)"><i class="pi pi-angle-left"></i></button><h2>{{ monthLabel }}</h2><button class="icon-button" aria-label="Next month" @click="shiftMonth(1)"><i class="pi pi-angle-right"></i></button></div>
-      <div class="month-grid">
-        <span v-for="d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']" :key="d" class="weekday">{{ d }}</span>
-        <button v-for="day in monthDays" :key="day.iso" class="day" :class="{ outside: !day.inMonth, today: day.iso === today, chosen: day.iso === pickedDay }" @click="pickedDay = pickedDay === day.iso ? '' : day.iso">{{ day.number }}<i v-if="day.open" class="dot" :class="{ late: day.iso < today }"></i></button>
-      </div>
-      <h3>{{ pickedDay ? 'Tasks on ' + ukDate(pickedDay) : 'All dated tasks' }}</h3>
-      <p v-if="!agenda.length" class="body-empty">{{ pickedDay ? 'Nothing on this day.' : 'No dated tasks yet. Open a list card and tap the calendar symbol beside an item.' }}</p>
-      <div v-for="task in agenda" :key="task.item.id" class="checklist-item task" :class="{ checked: task.item.checked }">
-        <input type="checkbox" :checked="task.item.checked" :disabled="task.card.locked" :aria-label="task.item.text" @change="setChecked(task.card.id, task.item.id, $event.target.checked)">
-        <button class="task-open" @click="openTask(task.card)"><span class="checklist-text">{{ task.item.text }}</span><small class="due" :class="{ late: !task.item.checked && task.item.due < today }">{{ ukDate(task.item.due) }} {{ task.item.dueTime }} · {{ task.card.title }}</small></button>
+    <main v-if="view === 'calendar'" class="calendar" @touchstart.passive="swipeStart" @touchend.passive="swipeEnd">
+      <div class="month-bar"><button class="secondary-button back-button" aria-label="Back to cards" @click="showCards"><i class="pi pi-arrow-left"></i> Cards</button><button class="icon-button" aria-label="Previous month" @click="shiftMonth(-1)"><i class="pi pi-angle-left"></i></button><h2>{{ monthLabel }}</h2><button class="icon-button" aria-label="Next month" @click="shiftMonth(1)"><i class="pi pi-angle-right"></i></button></div>
+      <div class="weekdays"><span v-for="d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']" :key="d">{{ d }}</span></div>
+      <div class="month-grid" :style="{ gridTemplateRows: 'repeat(' + monthDays.length / 7 + ', minmax(0, 1fr))' }">
+        <button v-for="day in monthDays" :key="day.iso" class="day" :class="{ outside: !day.inMonth, today: day.iso === today }" :aria-label="ukDate(day.iso)" @click="openDay(day.iso)">
+          <span class="day-number">{{ day.number }}</span>
+          <span v-for="task in day.tasks" :key="task.item.id" class="event" :class="{ done: task.item.checked, late: isLate(task) }"><b v-if="task.item.dueTime">{{ task.item.dueTime }} </b>{{ task.item.text }}</span>
+        </button>
       </div>
     </main>
+    <div v-if="view === 'calendar' && pickedDay" class="modal-backdrop" @click.self="closeDay">
+      <section class="day-box" role="dialog" aria-modal="true">
+        <header><h2>{{ ukDate(pickedDay) }}</h2><button class="icon-button" aria-label="Close day" @click="closeDay"><i class="pi pi-times"></i></button></header>
+        <p v-if="!pickedTasks.length" class="body-empty">Nothing on this day.</p>
+        <div v-for="task in pickedTasks" :key="task.item.id" class="task" :class="{ done: task.item.checked }">
+          <input type="checkbox" :checked="task.item.checked" :disabled="task.card.locked" :aria-label="task.item.text" @change="setChecked(task.card.id, task.item.id, $event.target.checked)">
+          <button class="task-open" @click="openTask(task.card)"><span class="task-text">{{ task.item.text }}</span><small class="due" :class="{ late: isLate(task) }">{{ task.item.dueTime }} {{ task.card.title }} ›</small></button>
+        </div>
+      </section>
+    </div>
 
     <div v-if="editorOpen" class="modal-backdrop" @click.self="closeEditor">
       <section class="editor-dialog" role="dialog" aria-modal="true" :aria-label="editingId ? 'Edit card' : 'Create a card'">
@@ -99,6 +105,7 @@
           <label for="card-group">Groups <span class="field-hint">comma-separated</span></label><input id="card-group" v-model="draft.groupText" class="text-field" type="text" placeholder="e.g. Work, Personal" enterkeyhint="next">
           <label for="card-tags">Tags <span class="field-hint">comma-separated</span></label><input id="card-tags" v-model="draft.tagsText" class="text-field" type="text" placeholder="e.g. urgent, idea" enterkeyhint="next">
           <label for="card-icon">Icon or emoji <span class="field-hint">optional</span></label><input id="card-icon" v-model="draft.icon" class="text-field" type="text" maxlength="12" placeholder="📌" enterkeyhint="done">
+          <label class="lock-option"><input v-model="draft.journal" type="checkbox"> <span><strong>Journal card</strong><small>Its dates never turn red</small></span></label>
           <label class="lock-option"><input v-model="draft.locked" type="checkbox"> <span><strong>Lock this card</strong><small>Prevent accidental editing after saving</small></span></label>
         </div>
         <p v-if="errorMessage" class="error-message"><i class="pi pi-exclamation-circle"></i> {{ errorMessage }}</p>
@@ -106,7 +113,7 @@
       </section>
     </div>
     <div v-if="deleteTarget" class="modal-backdrop" @click.self="deleteTarget = null"><section class="confirm-dialog" role="alertdialog" aria-modal="true"><div class="confirm-icon"><i class="pi pi-trash"></i></div><h2>Delete this card?</h2><p>“{{ deleteTarget.title }}” will be permanently deleted.</p><div class="dialog-footer"><button class="secondary-button" @click="deleteTarget = null">Cancel</button><button class="danger-button" @click="deleteCard">Delete</button></div></section></div>
-    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>Rev 12</strong> · 01/01/2027</p>
+    <div v-if="menuOpen" class="modal-backdrop" @click.self="menuOpen = false"><section class="confirm-dialog menu" role="dialog" aria-modal="true"><h2>Your data</h2><p>Cards are stored only on this device. Save a backup now and then.</p><p><strong>V13</strong> · 02/01/2027</p>
       <button class="primary-button" @click="exportBackup"><i class="pi pi-download"></i> Save backup file</button>
       <label class="secondary-button"><i class="pi pi-upload"></i> Import backup or CSV<input type="file" accept=".json,.csv,application/json,text/csv" hidden @change="importFile"></label>
       <button class="secondary-button" @click="menuOpen = false">Close</button></section></div>
